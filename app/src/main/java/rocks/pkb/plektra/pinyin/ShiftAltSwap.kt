@@ -50,4 +50,22 @@ object ShiftAltSwap {
         )
         return code to swapped
     }
+
+    /**
+     * The event the app must get in place of [event], or null when the original is fine. Only
+     * events carrying a physical Alt need replacing: here that key means Shift, but a text field
+     * takes Alt+Backspace as "delete the line". Backspace never carries Alt to the app.
+     */
+    fun eventForApp(keyCode: Int, event: KeyEvent?): KeyEvent? {
+        val original = event ?: return null
+        val altKey = keyCode == KeyEvent.KEYCODE_ALT_LEFT || keyCode == KeyEvent.KEYCODE_ALT_RIGHT
+        if (!altKey && original.metaState and ALT_BITS == 0) return null
+        if (original.isSystem) return null
+        val swapped = swap(keyCode, original).second ?: return null
+        if (keyCode != KeyEvent.KEYCODE_DEL || swapped.metaState and ALT_BITS == 0) return swapped
+        return KeyEvent(
+            swapped.downTime, swapped.eventTime, swapped.action, swapped.keyCode, swapped.repeatCount,
+            swapped.metaState and ALT_BITS.inv(), swapped.deviceId, swapped.scanCode, swapped.flags, swapped.source
+        )
+    }
 }
