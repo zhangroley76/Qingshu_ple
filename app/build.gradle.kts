@@ -273,6 +273,11 @@ android {
     buildTypes {
         debug {
             signingConfig = signingConfigs.getByName("debug")
+            // Qingshu: the debug key cannot update the signed release, so test builds are their own
+            // app and install next to it, leaving its settings and learned words alone.
+            applicationIdSuffix = ".test"
+            manifestPlaceholders["appLabel"] = "青书 测试版"
+            manifestPlaceholders["imeLabel"] = "青书 测试版"
         }
         release {
             isMinifyEnabled = true
