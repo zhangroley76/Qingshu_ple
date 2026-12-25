@@ -5139,7 +5139,43 @@ class PhysicalKeyboardInputMethodService : InputMethodService(), ClicksAccessibi
         return super.onKeyLongPress(keyCode, event)
     }
 
-    override fun onKeyDown(keyCode_: Int, event_: KeyEvent?): Boolean {
+    /** Qingshu: raw key codes whose key-down went to the app as a swapped event. */
+    private val swappedKeysSentToApp = mutableSetOf<Int>()
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (handleKeyDown(keyCode, event)) return true
+        // Returning false makes Android give the app the original event, before the Shift/Alt swap.
+        // A text field remembers that Alt, and its next Backspace deletes the whole line.
+        if (!sendSwappedKeyToApp(keyCode, event)) return false
+        swappedKeysSentToApp.add(keyCode)
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        val downWasSwapped = swappedKeysSentToApp.remove(keyCode)
+        val handled = handleKeyUp(keyCode, event)
+        if (!downWasSwapped) return handled
+        // Always pair the key-up, or the app keeps the modifier held.
+        val swapped = swappedEventForApp(keyCode, event)
+            ?: event?.let { rocks.pkb.plektra.pinyin.ShiftAltSwap.swap(keyCode, it).second }
+        swapped?.let { currentInputConnection?.sendKeyEvent(it) }
+        return true
+    }
+
+    private fun swappedEventForApp(keyCode: Int, event: KeyEvent?): KeyEvent? {
+        if (!SettingsManager.getSwapShiftAlt(this)) return null
+        val profile = DeviceSpecific.remapHardwareKeyEvent(keyCode, event, physicalKeyboardProfileOverride)
+        return rocks.pkb.plektra.pinyin.ShiftAltSwap.eventForApp(profile.keyCode, profile.event)
+    }
+
+    private fun sendSwappedKeyToApp(keyCode: Int, event: KeyEvent?): Boolean {
+        val ic = currentInputConnection ?: return false
+        if ((currentInputEditorInfo?.inputType ?: EditorInfo.TYPE_NULL) == EditorInfo.TYPE_NULL) return false
+        val swapped = swappedEventForApp(keyCode, event) ?: return false
+        return ic.sendKeyEvent(swapped)
+    }
+
+    private fun handleKeyDown(keyCode_: Int, event_: KeyEvent?): Boolean {
         if (liveSpeechEditor != null && (event_?.unicodeChar?.let { it != 0 } == true ||
             keyCode_ in listOf(KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL, KeyEvent.KEYCODE_ENTER,
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN))) {
@@ -5946,7 +5982,7 @@ class PhysicalKeyboardInputMethodService : InputMethodService(), ClicksAccessibi
         return keyCode != KeyEvent.KEYCODE_BACK
     }
 
-    override fun onKeyUp(keyCode_: Int, event_: KeyEvent?): Boolean {
+    private fun handleKeyUp(keyCode_: Int, event_: KeyEvent?): Boolean {
         if (!replayingProtectedNumberKey) {
             when (val result = accidentalKeyPressFilter.onKeyUp(keyCode_, event_)) {
                 is AccidentalKeyPressFilter.KeyUpResult.Suppressed -> {
